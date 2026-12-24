@@ -1,0 +1,22 @@
+[package]
+name = "vcse-cli"
+description = "Command line GTA: Vice City save editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "vcse"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+vcsave = { path = "../vcsave", features = ["serde"] }
+vcse-update = { path = "../vcse-update" }
+serde_json = "1"
+
+[lints]
+workspace = true

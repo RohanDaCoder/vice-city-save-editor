@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vcsave",
+    "crates/vcse-update",
+    "crates/vcse-cli",
+    "crates/vcse-gui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+repository = "https://github.com/RohanDaCoder/vice-city-save-editor"
+authors = ["RohanDaCoder"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Save-format code reinterprets integer bits on purpose (money is u32 bits
+# read as i32, sizes are usize truncated to u32 dwords); doc-section and
+# must_use lints add noise without catching bugs in this codebase.
+cast_possible_truncation = { level = "allow", priority = 1 }
+cast_possible_wrap = { level = "allow", priority = 1 }
+cast_sign_loss = { level = "allow", priority = 1 }
+missing_errors_doc = { level = "allow", priority = 1 }
+missing_panics_doc = { level = "allow", priority = 1 }
+must_use_candidate = { level = "allow", priority = 1 }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
