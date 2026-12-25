@@ -249,4 +249,22 @@ mod tests {
         assert_eq!(loaded.version, "9.9.9");
         assert_eq!(loaded.name, "Big Release");
     }
+
+    #[test]
+    fn parses_real_release_payload() {
+        // Snapshot of the live v0.1.0 release response from the GitHub API,
+        // captured on 2026-12-25.
+        let body = include_str!("../tests/fixtures/v0.1.0-release.json");
+        // Running 0.1.0 against the v0.1.0 release: up to date.
+        assert!(parse_latest_release(body, "0.1.0").unwrap().is_none());
+        // Anything older is offered the update.
+        let update = parse_latest_release(body, "0.0.9")
+            .unwrap()
+            .expect("update expected");
+        assert_eq!(update.version, "0.1.0");
+        assert_eq!(
+            update.html_url,
+            "https://github.com/RohanDaCoder/vice-city-save-editor/releases/tag/v0.1.0"
+        );
+    }
 }
