@@ -28,6 +28,7 @@ fn apply(save: &mut SaveFile, args: &EditArgs) -> AppResult<Vec<String>> {
     apply_flags(save, args, &mut changes)?;
     apply_weapons(save, args, &mut changes)?;
     apply_stats(save, args, &mut changes)?;
+    apply_missions(save, args, &mut changes)?;
     Ok(changes)
 }
 
@@ -227,6 +228,28 @@ fn apply_stats(save: &mut SaveFile, args: &EditArgs, changes: &mut Vec<String>) 
             name,
             old.display(),
             value.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Applies the `--mission NAME=on|off` edits (PC saves only).
+fn apply_missions(
+    save: &mut SaveFile,
+    args: &EditArgs,
+    changes: &mut Vec<String>,
+) -> AppResult<()> {
+    for spec in &args.missions {
+        let (name, passed) = crate::missions::parse_edit(spec)?;
+        let old = save
+            .mission_passed(name)
+            .map_err(|err| format!("mission {name:?}: {err}"))?;
+        save.set_mission_passed(name, passed)
+            .map_err(|err| format!("mission {name:?}: {err}"))?;
+        changes.push(format!(
+            "mission {name}: {} -> {}",
+            if old { "passed" } else { "not passed" },
+            if passed { "passed" } else { "not passed" }
         ));
     }
     Ok(())

@@ -1,7 +1,15 @@
 //! Block 1: player peds — position, health, armor, weapons, stamina.
+//!
+//! The player record has a per-platform layout: all platforms share the
+//! ten-byte header and the weapon-slot stride, but the mobile ports grow the
+//! `CPlayerPed` dump (Android keeps the PC field offsets and appends a
+//! larger targetable-objects array; iOS additionally shifts the fields from
+//! `CreatedBy` through the weapon slots eight bytes earlier) and append a
+//! four-byte pad after the model name. See `docs/FORMAT.md`.
 
 use crate::blocks::index::PLAYER_PEDS;
 use crate::error::{Error, Result};
+use crate::platform::Platform;
 use crate::save::SaveFile;
 
 /// Number of weapon slots in the save (0..=9).
@@ -9,23 +17,77 @@ pub const WEAPON_SLOTS: usize = 10;
 
 /// Offset of the single player structure inside the block data.
 const PLAYER_OFFSET: usize = 8;
-/// Size of one player structure.
-const PLAYER_SIZE: usize = 0x6FF;
-
-// Offsets relative to the player structure.
-const PED_TYPE: usize = 0x0;
-const PED_MODEL: usize = 0x4;
-const POSITION: usize = 0x3E; // 0xA header + 0x34 inside CPlayerPed
-const HEALTH: usize = 0x35E;
-const ARMOR: usize = 0x362;
-const WEAPON_SLOT0: usize = 0x412; // 0xA + 0x408
+/// Bytes between weapon slots.
 const WEAPON_STRIDE: usize = 0x18;
+/// Offset of the ammo dword within a weapon slot.
 const WEAPON_AMMO_DELTA: usize = 0xC;
-const SELECTED_WEAPON: usize = 0x50E; // 0xA + 0x504
-const MAX_STAMINA: usize = 0x60E; // 0xA + 0x604
-const MAX_WANTED: usize = 0x6E2;
-const MAX_CHAOS: usize = 0x6E6;
-const MODEL_NAME: usize = 0x6EA;
+
+/// Player-record field offsets, per platform.
+struct PedLayout {
+    position: usize,
+    health: usize,
+    armor: usize,
+    weapon0: usize,
+    selected: usize,
+    stamina: usize,
+    max_wanted: usize,
+    max_chaos: usize,
+    model_name: usize,
+    model_name_len: usize,
+    record_size: usize,
+}
+
+const PC_PED: PedLayout = PedLayout {
+    position: 0x3E, // 0xA header + 0x34 inside CPlayerPed
+    health: 0x35E,
+    armor: 0x362,
+    weapon0: 0x412,
+    selected: 0x50E,
+    stamina: 0x60E,
+    max_wanted: 0x6E2,
+    max_chaos: 0x6E6,
+    model_name: 0x6EA,
+    model_name_len: 21,
+    record_size: 0x6FF,
+};
+
+const ANDROID_PED: PedLayout = PedLayout {
+    // Same field offsets as PC; the dump grows after max stamina.
+    position: 0x3E,
+    health: 0x35E,
+    armor: 0x362,
+    weapon0: 0x412,
+    selected: 0x50E,
+    stamina: 0x60E,
+    max_wanted: 0x73A,
+    max_chaos: 0x73E,
+    model_name: 0x742,
+    model_name_len: 22,
+    record_size: 0x75C,
+};
+
+const IOS_PED: PedLayout = PedLayout {
+    // Fields from CreatedBy onward sit eight bytes earlier than PC.
+    position: 0x3E,
+    health: 0x356,
+    armor: 0x35A,
+    weapon0: 0x40A,
+    selected: 0x506,
+    stamina: 0x606,
+    max_wanted: 0x732,
+    max_chaos: 0x736,
+    model_name: 0x73A,
+    model_name_len: 22,
+    record_size: 0x754,
+};
+
+fn ped_layout(platform: Platform) -> &'static PedLayout {
+    match platform {
+        Platform::Android => &ANDROID_PED,
+        Platform::Ios => &IOS_PED,
+        Platform::PcRetail | Platform::PcSteam => &PC_PED,
+    }
+}
 
 /// One weapon slot: weapon id plus ammo count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,7 +99,12 @@ pub struct WeaponSlot {
 }
 
 impl SaveFile {
+    fn ped_layout(&self) -> Result<&'static PedLayout> {
+        Ok(ped_layout(self.platform()?))
+    }
+
     fn player_base(&self) -> Result<usize> {
+        let layout = self.ped_layout()?;
         let block = self.block(PLAYER_PEDS)?;
         let count =
             crate::save::read_u32_at(&block.data, 4).map_err(|()| Error::BlockTooSmall {
@@ -51,12 +118,12 @@ impl SaveFile {
                 reason: "save contains no player entry".into(),
             });
         }
-        if block.data.len() < PLAYER_OFFSET + PLAYER_SIZE {
+        if block.data.len() < PLAYER_OFFSET + layout.record_size {
             return Err(Error::UnexpectedLayout {
                 block: "player peds",
                 reason: format!(
                     "player structure ({} bytes) does not fit in block ({} bytes)",
-                    PLAYER_SIZE,
+                    layout.record_size,
                     block.data.len()
                 ),
             });
@@ -67,7 +134,7 @@ impl SaveFile {
     /// Player ped type (always 0 in practice).
     pub fn player_ped_type(&self) -> Result<u32> {
         let base = self.player_base()?;
-        self.read_u32(PLAYER_PEDS, base + PED_TYPE)
+        self.read_u32(PLAYER_PEDS, base)
     }
 
     /// Player ped model index (skin id).
@@ -76,10 +143,10 @@ impl SaveFile {
         let block = self.block(PLAYER_PEDS)?;
         let bytes = block
             .data
-            .get(base + PED_MODEL..base + PED_MODEL + 2)
+            .get(base + 4..base + 6)
             .ok_or(Error::BlockTooSmall {
                 block: "player peds",
-                offset: base + PED_MODEL + 2,
+                offset: base + 6,
                 len: block.data.len(),
             })?;
         Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
@@ -90,7 +157,7 @@ impl SaveFile {
         let base = self.player_base()?;
         let block = self.block_mut(PLAYER_PEDS)?;
         let len = block.data.len();
-        let at = base + PED_MODEL;
+        let at = base + 4;
         let bytes = block.data.get_mut(at..at + 2).ok_or(Error::BlockTooSmall {
             block: "player peds",
             offset: at + 2,
@@ -102,26 +169,26 @@ impl SaveFile {
 
     /// Player position (x, y, z).
     pub fn player_position(&self) -> Result<[f32; 3]> {
-        let base = self.player_base()?;
+        let at = self.player_base()? + self.ped_layout()?.position;
         Ok([
-            self.read_f32(PLAYER_PEDS, base + POSITION)?,
-            self.read_f32(PLAYER_PEDS, base + POSITION + 4)?,
-            self.read_f32(PLAYER_PEDS, base + POSITION + 8)?,
+            self.read_f32(PLAYER_PEDS, at)?,
+            self.read_f32(PLAYER_PEDS, at + 4)?,
+            self.read_f32(PLAYER_PEDS, at + 8)?,
         ])
     }
 
     /// Sets the player position.
     pub fn set_player_position(&mut self, position: [f32; 3]) -> Result<()> {
-        let base = self.player_base()?;
-        self.write_f32(PLAYER_PEDS, base + POSITION, position[0])?;
-        self.write_f32(PLAYER_PEDS, base + POSITION + 4, position[1])?;
-        self.write_f32(PLAYER_PEDS, base + POSITION + 8, position[2])
+        let at = self.player_base()? + self.ped_layout()?.position;
+        self.write_f32(PLAYER_PEDS, at, position[0])?;
+        self.write_f32(PLAYER_PEDS, at + 4, position[1])?;
+        self.write_f32(PLAYER_PEDS, at + 8, position[2])
     }
 
     /// Player health (100.0 = full base health).
     pub fn player_health(&self) -> Result<f32> {
-        let base = self.player_base()?;
-        self.read_f32(PLAYER_PEDS, base + HEALTH)
+        let at = self.player_base()? + self.ped_layout()?.health;
+        self.read_f32(PLAYER_PEDS, at)
     }
 
     /// Sets the player health. Values outside `1.0..=1000.0` are rejected as
@@ -133,14 +200,14 @@ impl SaveFile {
                 reason: format!("{health} is outside 1.0..=1000.0"),
             });
         }
-        let base = self.player_base()?;
-        self.write_f32(PLAYER_PEDS, base + HEALTH, health)
+        let at = self.player_base()? + self.ped_layout()?.health;
+        self.write_f32(PLAYER_PEDS, at, health)
     }
 
     /// Player armor.
     pub fn player_armor(&self) -> Result<f32> {
-        let base = self.player_base()?;
-        self.read_f32(PLAYER_PEDS, base + ARMOR)
+        let at = self.player_base()? + self.ped_layout()?.armor;
+        self.read_f32(PLAYER_PEDS, at)
     }
 
     /// Sets the player armor. Values outside `0.0..=1000.0` are rejected.
@@ -151,8 +218,8 @@ impl SaveFile {
                 reason: format!("{armor} is outside 0.0..=1000.0"),
             });
         }
-        let base = self.player_base()?;
-        self.write_f32(PLAYER_PEDS, base + ARMOR, armor)
+        let at = self.player_base()? + self.ped_layout()?.armor;
+        self.write_f32(PLAYER_PEDS, at, armor)
     }
 
     /// Reads one weapon slot (0..=9).
@@ -163,8 +230,7 @@ impl SaveFile {
                 reason: format!("slot {slot} is outside 0..=9"),
             });
         }
-        let base = self.player_base()?;
-        let at = base + WEAPON_SLOT0 + slot * WEAPON_STRIDE;
+        let at = self.player_base()? + self.ped_layout()?.weapon0 + slot * WEAPON_STRIDE;
         Ok(WeaponSlot {
             weapon: self.read_u32(PLAYER_PEDS, at)?,
             ammo: self.read_u32(PLAYER_PEDS, at + WEAPON_AMMO_DELTA)?,
@@ -179,34 +245,33 @@ impl SaveFile {
                 reason: format!("slot {slot} is outside 0..=9"),
             });
         }
-        let base = self.player_base()?;
-        let at = base + WEAPON_SLOT0 + slot * WEAPON_STRIDE;
+        let at = self.player_base()? + self.ped_layout()?.weapon0 + slot * WEAPON_STRIDE;
         self.write_u32(PLAYER_PEDS, at, weapon.weapon)?;
         self.write_u32(PLAYER_PEDS, at + WEAPON_AMMO_DELTA, weapon.ammo)
     }
 
     /// The currently selected weapon slot.
     pub fn selected_weapon_slot(&self) -> Result<u8> {
-        let base = self.player_base()?;
-        self.read_u8(PLAYER_PEDS, base + SELECTED_WEAPON)
+        let at = self.player_base()? + self.ped_layout()?.selected;
+        self.read_u8(PLAYER_PEDS, at)
     }
 
     /// Player maximum stamina.
     pub fn max_stamina(&self) -> Result<f32> {
-        let base = self.player_base()?;
-        self.read_f32(PLAYER_PEDS, base + MAX_STAMINA)
+        let at = self.player_base()? + self.ped_layout()?.stamina;
+        self.read_f32(PLAYER_PEDS, at)
     }
 
     /// Sets the player maximum stamina.
     pub fn set_max_stamina(&mut self, value: f32) -> Result<()> {
-        let base = self.player_base()?;
-        self.write_f32(PLAYER_PEDS, base + MAX_STAMINA, value)
+        let at = self.player_base()? + self.ped_layout()?.stamina;
+        self.write_f32(PLAYER_PEDS, at, value)
     }
 
     /// Maximum wanted level the game will use (recommended: 4..=6).
     pub fn max_wanted_level(&self) -> Result<u32> {
-        let base = self.player_base()?;
-        self.read_u32(PLAYER_PEDS, base + MAX_WANTED)
+        let at = self.player_base()? + self.ped_layout()?.max_wanted;
+        self.read_u32(PLAYER_PEDS, at)
     }
 
     /// Sets the maximum wanted level (0..=6 enforced).
@@ -217,32 +282,33 @@ impl SaveFile {
                 reason: format!("{level} is outside 0..=6"),
             });
         }
-        let base = self.player_base()?;
-        self.write_u32(PLAYER_PEDS, base + MAX_WANTED, level)
+        let at = self.player_base()? + self.ped_layout()?.max_wanted;
+        self.write_u32(PLAYER_PEDS, at, level)
     }
 
     /// Maximum chaos / criminal points (recommended: 1800).
     pub fn max_chaos_level(&self) -> Result<u32> {
-        let base = self.player_base()?;
-        self.read_u32(PLAYER_PEDS, base + MAX_CHAOS)
+        let at = self.player_base()? + self.ped_layout()?.max_chaos;
+        self.read_u32(PLAYER_PEDS, at)
     }
 
     /// Sets the maximum chaos / criminal points.
     pub fn set_max_chaos_level(&mut self, value: u32) -> Result<()> {
-        let base = self.player_base()?;
-        self.write_u32(PLAYER_PEDS, base + MAX_CHAOS, value)
+        let at = self.player_base()? + self.ped_layout()?.max_chaos;
+        self.write_u32(PLAYER_PEDS, at, value)
     }
 
-    /// The player's current model name (skin), up to 21 bytes.
+    /// The player's current model name (skin).
     pub fn player_model_name(&self) -> Result<String> {
-        let base = self.player_base()?;
+        let layout = self.ped_layout()?;
+        let at = self.player_base()? + layout.model_name;
         let block = self.block(PLAYER_PEDS)?;
         let raw = block
             .data
-            .get(base + MODEL_NAME..base + MODEL_NAME + 21)
+            .get(at..at + layout.model_name_len)
             .ok_or(Error::BlockTooSmall {
                 block: "player peds",
-                offset: base + MODEL_NAME + 21,
+                offset: at + layout.model_name_len,
                 len: block.data.len(),
             })?;
         let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
@@ -257,18 +323,19 @@ impl SaveFile {
                 reason: "must be ASCII and at most 20 characters".into(),
             });
         }
-        let base = self.player_base()?;
+        let layout = self.ped_layout()?;
+        let at = self.player_base()? + layout.model_name;
         let block = self.block_mut(PLAYER_PEDS)?;
         let len = block.data.len();
-        let at = base + MODEL_NAME;
-        let raw = block
-            .data
-            .get_mut(at..at + 21)
-            .ok_or(Error::BlockTooSmall {
-                block: "player peds",
-                offset: at + 21,
-                len,
-            })?;
+        let raw =
+            block
+                .data
+                .get_mut(at..at + layout.model_name_len)
+                .ok_or(Error::BlockTooSmall {
+                    block: "player peds",
+                    offset: at + layout.model_name_len,
+                    len,
+                })?;
         raw.fill(0);
         raw[..name.len()].copy_from_slice(name.as_bytes());
         Ok(())
@@ -278,7 +345,8 @@ impl SaveFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::synthetic_save;
+    use crate::platform::Platform;
+    use crate::testing::{synthetic_save, synthetic_save_for};
 
     #[test]
     fn reads_player_fields() {
@@ -308,6 +376,35 @@ mod tests {
         assert_eq!(save.max_wanted_level().unwrap(), 4);
         assert_eq!(save.max_chaos_level().unwrap(), 5600);
         assert_eq!(save.player_model_name().unwrap(), "vercettisuit");
+    }
+
+    #[test]
+    fn player_fields_work_on_all_platforms() {
+        for platform in [
+            Platform::PcRetail,
+            Platform::PcSteam,
+            Platform::Android,
+            Platform::Ios,
+        ] {
+            let mut save = synthetic_save_for(platform);
+            assert_eq!(save.player_health().unwrap(), 100.0, "{platform}");
+            assert_eq!(save.player_armor().unwrap(), 50.0, "{platform}");
+            assert_eq!(save.player_position().unwrap(), [400.0, 500.0, 20.5]);
+            assert_eq!(
+                save.weapon(3).unwrap(),
+                WeaponSlot {
+                    weapon: 17,
+                    ammo: 100
+                },
+                "{platform}"
+            );
+            assert_eq!(save.max_wanted_level().unwrap(), 6, "{platform}");
+            assert_eq!(save.player_model_name().unwrap(), "player", "{platform}");
+            save.set_player_health(200.0).unwrap();
+            save.set_player_armor(150.0).unwrap();
+            assert_eq!(save.player_health().unwrap(), 200.0, "{platform}");
+            assert_eq!(save.player_armor().unwrap(), 150.0, "{platform}");
+        }
     }
 
     #[test]

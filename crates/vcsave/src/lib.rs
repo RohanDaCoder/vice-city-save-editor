@@ -1,13 +1,15 @@
 //! # vcsave
 //!
-//! Parser and editor core for Grand Theft Auto: Vice City (PC) save files
-//! (`GTAVCsf*.b`).
+//! Parser and editor core for Grand Theft Auto: Vice City save files
+//! (`GTAVCsf*.b` on PC, `GTA3sf*.b` on the Android/iOS 10th-anniversary
+//! ports).
 //!
 //! The crate models a save as its list of blocks and exposes typed
 //! accessors for the fields an editor cares about (player, money, weapons,
-//! stats, garages, gangs, clock and weather). Everything it does not touch
-//! is preserved byte-for-byte, and the file checksum is recomputed on
-//! serialization — an unmodified parse/write round-trip is lossless.
+//! stats, garages, gangs, clock and weather, mission progress). Everything
+//! it does not touch is preserved byte-for-byte, and the file checksum is
+//! recomputed on serialization — an unmodified parse/write round-trip is
+//! lossless.
 //!
 //! ```no_run
 //! use vcsave::SaveFile;
@@ -25,6 +27,8 @@
 mod blocks;
 mod checksum;
 mod error;
+mod missions;
+mod platform;
 mod save;
 
 pub mod data;
@@ -37,22 +41,24 @@ pub use blocks::simple_vars::SaveTimestamp;
 pub use blocks::stats::{StatField, StatKind, StatValue, STATS_FIELDS};
 pub use checksum::checksum;
 pub use error::{Error, Result};
+pub use missions::{Mission, MissionState, MISSIONS, MISSION_GROUPS};
+pub use platform::Platform;
 pub use save::{align4, Block, SaveFile, BLOCK_COUNT, STANDARD_FILE_SIZE};
 
 /// A short summary of a save file, for `info` displays.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SaveInfo {
+    /// Platform this save was written by.
+    pub platform: Platform,
     /// Save name (last mission passed).
     pub save_name: String,
-    /// Save timestamp.
-    pub timestamp: String,
+    /// Save timestamp, if the platform stores one.
+    pub timestamp: Option<String>,
     /// Whether the checksum matched on load.
     pub checksum_ok: bool,
     /// Checksum dword as stored in the file.
     pub stored_checksum: u32,
-    /// Whether this is a Steam-version save layout.
-    pub steam_layout: bool,
     /// In-game hour.
     pub hour: u8,
     /// In-game minute.
@@ -77,11 +83,11 @@ impl SaveFile {
     /// Collects a display summary of the save.
     pub fn info(&self) -> Result<SaveInfo> {
         Ok(SaveInfo {
+            platform: self.platform()?,
             save_name: self.save_name()?,
-            timestamp: self.save_timestamp()?.to_string(),
+            timestamp: self.save_timestamp()?.map(|stamp| stamp.to_string()),
             checksum_ok: self.checksum_ok(),
             stored_checksum: self.stored_checksum(),
-            steam_layout: self.is_steam_save(),
             hour: self.game_hour()?,
             minute: self.game_minute()?,
             money: self.money()?,

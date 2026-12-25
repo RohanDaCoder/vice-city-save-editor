@@ -2,7 +2,7 @@
 //!
 //! The macros expand `$crate::egui` and `$crate::status::Status`, so view
 //! modules need no specific imports to use them. They must be called inside
-//! an [`egui::Grid`] and take the `&mut vcsave::SaveFile`, `&mut Status`
+//! an egui grid and take the `&mut vcsave::SaveFile`, `&mut Status`
 //! and `&mut bool` (dirty flag) that every view receives.
 
 /// Renders a `label` plus an editable numeric field for one save field.

@@ -1,10 +1,22 @@
 //! Synthetic save construction for tests and examples.
 //!
-//! Builds a structurally valid save (all 23 blocks, plausible constants,
-//! correct checksum) that exercises every field the editors touch. Real
-//! saves are the same shapes with non-zero content.
+//! Builds structurally valid saves (all 23 blocks, plausible constants,
+//! correct checksum) that exercise every field the editors touch. Real
+//! saves are the same shapes with non-zero content. Variants exist for all
+//! four supported platforms; see [`Platform`].
 
+use crate::platform::Platform;
 use crate::save::{Block, SaveFile};
+
+/// Script variable area size (bytes) used by the synthetic script block,
+/// matching the real per-platform `main.scm` variable space.
+fn var_space(platform: Platform) -> usize {
+    if platform.is_mobile() {
+        36072
+    } else {
+        34336
+    }
+}
 
 fn push_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
@@ -14,30 +26,111 @@ fn push_f32(out: &mut Vec<u8>, value: f32) {
     push_u32(out, value.to_bits());
 }
 
-fn push_str16(out: &mut Vec<u8>, text: &str) {
-    for unit in text.encode_utf16().take(23) {
+fn push_str16(out: &mut Vec<u8>, text: &str, max_chars: usize) {
+    for unit in text.encode_utf16().take(max_chars) {
         out.extend_from_slice(&unit.to_le_bytes());
     }
     out.extend_from_slice(&[0, 0]);
 }
 
-/// Builds the raw bytes of a synthetic, valid save file.
+/// Offsets of the player-record fields that the synthetic save fills in,
+/// per platform. All platforms share the record header (type, model,
+/// handle: 0xA bytes) and the weapon slot stride; mobile ports grow the
+/// `CPlayerPed` dump and shift the iOS fields eight bytes earlier.
+struct PedLayout {
+    position: usize,
+    health: usize,
+    armor: usize,
+    weapon0: usize,
+    selected: usize,
+    stamina: usize,
+    max_wanted: usize,
+    max_chaos: usize,
+    model_name: usize,
+    record_size: usize,
+    /// Dword stored in the block's subblock-size field.
+    sub_size: u32,
+}
+
+const PC_PED: PedLayout = PedLayout {
+    position: 0x3E,
+    health: 0x35E,
+    armor: 0x362,
+    weapon0: 0x412,
+    selected: 0x50E,
+    stamina: 0x60E,
+    max_wanted: 0x6E2,
+    max_chaos: 0x6E6,
+    model_name: 0x6EA,
+    record_size: 0x6FF,
+    sub_size: 0x703,
+};
+
+const ANDROID_PED: PedLayout = PedLayout {
+    position: 0x3E,
+    health: 0x35E,
+    armor: 0x362,
+    weapon0: 0x412,
+    selected: 0x50E,
+    stamina: 0x60E,
+    max_wanted: 0x73A,
+    max_chaos: 0x73E,
+    model_name: 0x742,
+    record_size: 0x75C,
+    sub_size: 0x75E,
+};
+
+const IOS_PED: PedLayout = PedLayout {
+    position: 0x3E,
+    health: 0x356,
+    armor: 0x35A,
+    weapon0: 0x40A,
+    selected: 0x506,
+    stamina: 0x606,
+    max_wanted: 0x732,
+    max_chaos: 0x736,
+    model_name: 0x73A,
+    record_size: 0x754,
+    sub_size: 0x756,
+};
+
+fn ped_layout(platform: Platform) -> &'static PedLayout {
+    match platform {
+        Platform::Android => &ANDROID_PED,
+        Platform::Ios => &IOS_PED,
+        Platform::PcRetail | Platform::PcSteam => &PC_PED,
+    }
+}
+
+/// Builds the raw bytes of a synthetic, valid save file for the given
+/// platform. All checksums are valid and every editor-touched field holds a
+/// recognizable value.
 #[expect(clippy::too_many_lines, reason = "one builder line per save block")]
-pub fn synthetic_bytes() -> Vec<u8> {
+pub fn synthetic_bytes_for(platform: Platform) -> Vec<u8> {
     let mut blocks: Vec<Block> = Vec::with_capacity(23);
+    let vars = var_space(platform);
 
     // Block 0: simple vars + nested script block.
     let mut data = Vec::new();
-    push_str16(&mut data, "Test Save");
-    data.resize(0x30, 0);
-    for word in [2026u16, 6, 1, 15, 12, 30, 0, 0] {
-        data.extend_from_slice(&word.to_le_bytes());
+    if platform.is_mobile() {
+        push_u32(&mut data, 5); // mobile save version number
+        push_str16(&mut data, "FIN_1", 27); // 28-unit name field
+        data.resize(4 + 56, 0);
+    } else {
+        push_str16(&mut data, "Test Save", 23); // 24-unit name field
+        data.resize(0x30, 0);
+        for word in [2026u16, 6, 1, 15, 12, 30, 0, 0] {
+            data.extend_from_slice(&word.to_le_bytes());
+        }
     }
     push_u32(&mut data, 0x31441); // file size marker
     push_u32(&mut data, 0); // level
     push_f32(&mut data, 100.0); // camera
     push_f32(&mut data, 200.0);
     push_f32(&mut data, 10.0);
+    if matches!(platform, Platform::PcSteam) {
+        push_u32(&mut data, 0x3DF5_C2FD); // Steam magic dword
+    }
     push_u32(&mut data, 1000); // ms per game minute
     push_u32(&mut data, 0); // last clock tick
     data.push(12); // hour
@@ -69,39 +162,51 @@ pub fn synthetic_bytes() -> Vec<u8> {
     push_u32(&mut data, 0); // extra colour on
     push_f32(&mut data, 0.0);
     data.resize(0xBC, 0);
-    data.resize(0xE4, 0); // radio positions
-    assert_eq!(data.len(), 0xE4);
-    // Nested script block: [size][SCR\0][size again][A: 0][B: 0x248]
+    data.resize(platform.simple_vars_len(), 0); // radio positions
+    assert_eq!(data.len(), platform.simple_vars_len());
+    // Nested script block: [size]["SCR\0"][size][varSpace][ScriptSpace
+    // variables][script data]. Two mission flags are set for the mission
+    // view: $220 (intro passed) and $224 (The Party passed).
     let script_b = 0x248usize;
-    let script_len = 4 + 4 + 4 + (4 + script_b); // SCR\0 + size + A + B
+    let script_len = 4 + 4 + 4 + vars + (4 + script_b);
     push_u32(&mut data, script_len as u32);
     data.extend_from_slice(b"SCR\0");
     push_u32(&mut data, script_len as u32);
-    push_u32(&mut data, 0); // subblock A: no globals
+    push_u32(&mut data, vars as u32);
+    let globals_start = data.len();
+    data.resize(globals_start + vars, 0);
+    let put_global = |data: &mut Vec<u8>, slot: usize, value: u32| {
+        let at = globals_start + 4 * slot;
+        data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put_global(&mut data, 220, 1); // flag_intro_passed
+    put_global(&mut data, 224, 1); // flag_lawyer_mission1_passed
     push_u32(&mut data, script_b as u32);
     data.resize(data.len() + script_b, 0);
     blocks.push(Block::from_content(&data));
 
     // Block 1: player peds.
+    let layout = ped_layout(platform);
     let mut data = Vec::new();
-    push_u32(&mut data, 0x703); // subblock size
+    push_u32(&mut data, layout.sub_size);
     push_u32(&mut data, 1); // player count
-    let mut player = vec![0u8; 0x6FF];
+    let mut player = vec![0u8; layout.record_size];
     let put_u32 = |buf: &mut Vec<u8>, at: usize, value: u32| {
         buf[at..at + 4].copy_from_slice(&value.to_le_bytes());
     };
-    put_u32(&mut player, 0x3E, 400.0f32.to_bits()); // x
-    put_u32(&mut player, 0x42, 500.0f32.to_bits()); // y
-    put_u32(&mut player, 0x46, 20.5f32.to_bits()); // z
-    put_u32(&mut player, 0x35E, 100.0f32.to_bits()); // health
-    put_u32(&mut player, 0x362, 50.0f32.to_bits()); // armor
-    put_u32(&mut player, 0x412 + 3 * 0x18, 17); // weapon slot 3: Colt .45
-    put_u32(&mut player, 0x412 + 3 * 0x18 + 0xC, 100); // ammo
-    player[0x50E] = 0; // selected slot
-    put_u32(&mut player, 0x60E, 100.0f32.to_bits()); // max stamina
-    put_u32(&mut player, 0x6E2, 6); // max wanted
-    put_u32(&mut player, 0x6E6, 1800); // max chaos
-    player[0x6EA..0x6EA + 6].copy_from_slice(b"player");
+    put_u32(&mut player, layout.position, 400.0f32.to_bits());
+    put_u32(&mut player, layout.position + 4, 500.0f32.to_bits());
+    put_u32(&mut player, layout.position + 8, 20.5f32.to_bits());
+    put_u32(&mut player, layout.health, 100.0f32.to_bits());
+    put_u32(&mut player, layout.armor, 50.0f32.to_bits());
+    put_u32(&mut player, layout.weapon0 + 3 * 0x18, 17); // slot 3: Colt .45
+    put_u32(&mut player, layout.weapon0 + 3 * 0x18 + 0xC, 100); // ammo
+    player[layout.selected] = 0;
+    put_u32(&mut player, layout.stamina, 100.0f32.to_bits());
+    put_u32(&mut player, layout.max_wanted, 6);
+    put_u32(&mut player, layout.max_chaos, 1800);
+    let name = layout.model_name;
+    player[name..name + 6].copy_from_slice(b"player");
     data.extend_from_slice(&player);
     blocks.push(Block::from_content(&data));
 
@@ -240,12 +345,14 @@ pub fn synthetic_bytes() -> Vec<u8> {
     push_u32(&mut data, 0);
     blocks.push(Block::from_content(&data));
 
-    // Block 18: player info.
+    // Block 18: player info (field order byte-verified against real saves).
     let mut data = Vec::new();
-    push_u32(&mut data, 0x170);
+    push_u32(&mut data, 0x170); // size dword (sizeof(CPlayerInfo))
     push_u32(&mut data, 25000); // money
     data.push(0); // wasted/busted state
-    data.resize(0x19, 0);
+    push_u32(&mut data, 0); // wasted/busted timer
+    data.extend_from_slice(&[9, 0]); // traffic multiplier (i16)
+    push_f32(&mut data, 1.0); // road density
     push_u32(&mut data, 25000); // displayed money
     push_u32(&mut data, 10); // packages collected
     push_u32(&mut data, 100); // packages total
@@ -257,7 +364,7 @@ pub fn synthetic_bytes() -> Vec<u8> {
     data.push(0); // busted free
     data.push(0); // wasted free
     data.push(1); // drive-by enabled
-    data.resize(0x174, 0);
+    data.resize(0x174, 0); // player name (empty) + struct tail
     assert_eq!(data.len(), 0x174);
     blocks.push(Block::from_content(&data));
 
@@ -304,6 +411,16 @@ pub fn synthetic_bytes() -> Vec<u8> {
 
 /// Returns a parsed synthetic save file. All checksums are valid.
 pub fn synthetic_save() -> SaveFile {
-    let bytes = synthetic_bytes();
+    synthetic_save_for(Platform::PcRetail)
+}
+
+/// Returns a parsed synthetic save file for the given platform.
+pub fn synthetic_save_for(platform: Platform) -> SaveFile {
+    let bytes = synthetic_bytes_for(platform);
     SaveFile::from_bytes(&bytes).expect("synthetic save must parse")
+}
+
+/// Builds the raw bytes of a synthetic, valid PC retail save file.
+pub fn synthetic_bytes() -> Vec<u8> {
+    synthetic_bytes_for(Platform::PcRetail)
 }

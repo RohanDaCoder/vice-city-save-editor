@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
 #[command(
     name = "vcse",
     version,
-    about = "Edit Grand Theft Auto: Vice City (PC) save files",
+    about = "Edit Grand Theft Auto: Vice City save files (PC, Android, iOS)",
     subcommand_required = true,
     arg_required_else_help = true,
     allow_negative_numbers = true
@@ -24,11 +24,25 @@ pub struct Cli {
 pub enum Command {
     /// Print a summary of a save file.
     Info {
-        /// Save file to inspect (`GTAVCsf*.b`).
+        /// Save file to inspect (`GTAVCsf*.b` on PC, `GTA3sf*.b` on mobile).
         file: PathBuf,
         /// Print machine-readable JSON instead of text.
         #[arg(long)]
         json: bool,
+    },
+    /// List storyline missions and whether they were passed.
+    ///
+    /// Only PC saves are supported: the mobile ports ship a different
+    /// main.scm whose mission flags live at other variable slots.
+    Missions {
+        /// Save file to inspect.
+        file: PathBuf,
+        /// Print machine-readable JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        /// Only show one group (see `vcse missions` output for names).
+        #[arg(long)]
+        group: Option<String>,
     },
     /// Edit fields in a save file.
     ///
@@ -167,6 +181,10 @@ pub struct EditArgs {
     /// Stats edit, `NAME=VALUE`; repeatable.
     #[arg(long = "stat", value_name = "NAME=VALUE")]
     pub stats: Vec<String>,
+
+    /// Mission completion edit, `NAME=on|off` (PC saves only); repeatable.
+    #[arg(long = "mission", value_name = "NAME=on|off")]
+    pub missions: Vec<String>,
 
     /// Infinite sprint (never tire); takes `on`/`off`, bare flag means on.
     #[arg(long, value_parser = on_off(), num_args = 0..=1, default_missing_value = "true")]

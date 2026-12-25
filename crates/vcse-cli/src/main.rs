@@ -4,6 +4,7 @@ mod cli;
 mod edit;
 mod fix;
 mod info;
+mod missions;
 mod update;
 
 use std::process::ExitCode;
@@ -16,6 +17,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match &cli.command {
         Command::Info { file, json } => info::run(file, *json),
+        Command::Missions { file, json, group } => missions::run(file, *json, group.as_deref()),
         Command::Edit(args) => edit::run(args),
         Command::Fix(args) => fix::run(args),
         Command::Update => {

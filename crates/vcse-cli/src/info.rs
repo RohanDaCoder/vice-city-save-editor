@@ -26,16 +26,26 @@ pub fn run(path: &Path, json: bool) -> AppResult<()> {
             save.computed_checksum_at_load()
         )
     };
-    let layout = if info.steam_layout { "Steam" } else { "retail" };
     let completion = match info.completion_percent {
         Some(percent) => format!("{percent:.1}%"),
         None => "n/a".to_string(),
     };
+    let missions = match save.mission_states() {
+        Ok(states) => format!(
+            "{}/{} passed",
+            states.iter().filter(|state| state.passed).count(),
+            states.len()
+        ),
+        Err(_) => "not available (mobile script)".to_string(),
+    };
 
     println!("Save file:   {}", path.display());
     println!("Name:        {}", info.save_name);
-    println!("Saved:       {}", info.timestamp);
-    println!("Layout:      {layout}");
+    println!(
+        "Saved:       {}",
+        info.timestamp.as_deref().unwrap_or("(not stored)")
+    );
+    println!("Platform:    {}", info.platform);
     println!("Checksum:    {checksum}");
     println!(
         "Money:       ${} (displayed ${})",
@@ -46,8 +56,9 @@ pub fn run(path: &Path, json: bool) -> AppResult<()> {
     println!("Packages:    {}/{}", info.packages.0, info.packages.1);
     println!("Clock:       {:02}:{:02}", info.hour, info.minute);
     println!("Completion:  {completion}");
+    println!("Missions:    {missions}");
     println!(
-        "Blocks:      {} ({layout}), {} bytes",
+        "Blocks:      {}, {} bytes",
         info.block_count, info.file_size
     );
     Ok(())
