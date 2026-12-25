@@ -2,6 +2,7 @@
 
 pub mod clock;
 pub mod flags;
+pub mod missions;
 pub mod money;
 pub mod player;
 pub mod stats;
@@ -27,17 +28,20 @@ pub enum Tab {
     Clock,
     /// The full statistics table.
     Stats,
+    /// The storyline mission checklist.
+    Missions,
 }
 
 impl Tab {
     /// Every tab in display order, with its label.
-    pub const ALL: [(Tab, &str); 6] = [
+    pub const ALL: [(Tab, &str); 7] = [
         (Tab::Player, "Player"),
         (Tab::Money, "Money"),
         (Tab::Weapons, "Weapons"),
         (Tab::Flags, "Flags"),
         (Tab::Clock, "Clock & Weather"),
         (Tab::Stats, "Stats"),
+        (Tab::Missions, "Missions"),
     ];
 }
 
@@ -50,5 +54,6 @@ pub fn show(ui: &mut Ui, save: &mut SaveFile, status: &mut Status, dirty: &mut b
         Tab::Flags => flags::show(ui, save, status, dirty),
         Tab::Clock => clock::show(ui, save, status, dirty),
         Tab::Stats => stats::show(ui, save, status, dirty),
+        Tab::Missions => missions::show(ui, save, status, dirty),
     }
 }

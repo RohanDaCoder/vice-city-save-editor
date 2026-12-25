@@ -90,7 +90,12 @@ impl SaveEditorApp {
         match SaveFile::open(path) {
             Ok(save) => {
                 self.status = if save.checksum_ok() {
-                    Status::Info(format!("loaded {} (checksum OK)", self.path))
+                    Status::Info(format!(
+                        "loaded {} ({} — checksum OK)",
+                        self.path,
+                        save.platform()
+                            .map_or("unknown layout", vcsave::Platform::name)
+                    ))
                 } else {
                     Status::Error(
                         "loaded, but the stored checksum does not match; \
@@ -182,6 +187,14 @@ impl SaveEditorApp {
             {
                 self.save_now();
             }
+            if let Some(save) = &self.save {
+                let platform = save
+                    .platform()
+                    .map_or_else(|_| String::new(), |platform| platform.to_string());
+                if !platform.is_empty() {
+                    ui.weak(platform);
+                }
+            }
             if self.dirty {
                 ui.colored_label(Color32::from_rgb(0xD0, 0x7B, 0x0E), "unsaved changes");
             }
@@ -228,7 +241,8 @@ impl SaveEditorApp {
         ui.add_space(8.0);
         ui.label("Type the path to a GTAVCsf*.b file above (or paste it),");
         ui.label("then press Enter or click Open. You can also drag the");
-        ui.label("file onto this window.");
+        ui.label("file onto this window. Mobile saves (GTA3sf*.b from the");
+        ui.label("Android/iOS 10th-anniversary ports) open the same way.");
         ui.add_space(12.0);
         ui.weak(format!(
             "vcse-gui {} — clean-room Rust implementation",
