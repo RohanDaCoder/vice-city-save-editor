@@ -3390,14 +3390,14 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "vcsave"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "vcse-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "serde_json",
@@ -3407,7 +3407,7 @@ dependencies = [
 
 [[package]]
 name = "vcse-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "image",
@@ -3418,7 +3418,7 @@ dependencies = [
 
 [[package]]
 name = "vcse-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "semver",
  "serde_json",
@@ -3427,7 +3427,7 @@ dependencies = [
 
 [[package]]
 name = "vcse-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "js-sys",
