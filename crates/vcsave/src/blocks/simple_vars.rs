@@ -48,11 +48,8 @@ impl SaveFile {
         let Ok(block) = self.block(SIMPLE_VARS) else {
             return false;
         };
-        if block.data.len() > SCR_MAGIC_STEAM + 4 {
-            block.data[SCR_MAGIC_STEAM..SCR_MAGIC_STEAM + 4] == *b"SCR\0"
-        } else {
-            false
-        }
+        block.data.len() > SCR_MAGIC_STEAM + 4
+            && block.data[SCR_MAGIC_STEAM..SCR_MAGIC_STEAM + 4] == *b"SCR\0"
     }
 
     fn simple_vars_shift(&self) -> usize {
@@ -197,6 +194,15 @@ impl SaveFile {
     /// Previous weather type id.
     pub fn old_weather(&self) -> Result<u16> {
         Ok(self.read_u32(SIMPLE_VARS, 0x88 + self.simple_vars_shift())? as u16)
+    }
+
+    /// Sets the previous weather type id.
+    pub fn set_old_weather(&mut self, weather: u16) -> Result<()> {
+        self.write_u32(
+            SIMPLE_VARS,
+            0x88 + self.simple_vars_shift(),
+            u32::from(weather),
+        )
     }
 
     /// Next weather type id.
