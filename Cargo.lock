@@ -3410,6 +3410,7 @@ name = "vcse-gui"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "image",
  "vcsave",
  "vcse-update",
  "winresource",

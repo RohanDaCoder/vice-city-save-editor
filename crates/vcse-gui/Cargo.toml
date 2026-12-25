@@ -14,10 +14,12 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = "0.31"
+image = { version = "0.25", default-features = false, features = ["png"] }
 vcsave = { path = "../vcsave" }
 vcse-update = { path = "../vcse-update" }
 
-[target.'cfg(windows)'.build-dependencies]
+[build-dependencies]
+# Compiled for the build host; only invoked when the *target* OS is Windows.
 winresource = "0.1"
 
 [lints]
