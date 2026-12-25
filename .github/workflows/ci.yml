@@ -42,8 +42,10 @@ jobs:
         run: cargo doc --no-deps --workspace
 
   windows:
-    name: tests (windows)
-    runs-on: windows-latest
+    # Windows Server 2022 is the Windows-10-generation image (NT kernel
+    # 10.0); GitHub no longer offers a Windows 10 desktop label.
+    name: tests (windows 10 kernel)
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
 
@@ -70,3 +72,21 @@ jobs:
 
       - name: Build
         run: cargo build --workspace --locked
+
+  wasm:
+    name: build web editor (wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: wasm
+
+      - name: Check
+        run: cargo check -p vcse-web --locked --target wasm32-unknown-unknown

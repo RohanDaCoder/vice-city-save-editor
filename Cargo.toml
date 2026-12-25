@@ -5,6 +5,7 @@ members = [
     "crates/vcse-update",
     "crates/vcse-cli",
     "crates/vcse-gui",
+    "crates/vcse-web",
 ]
 
 [workspace.package]

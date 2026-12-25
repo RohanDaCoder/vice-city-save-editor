@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vice City Save Editor</title>
+    <meta
+      name="description"
+      content="Edit Grand Theft Auto: Vice City save files in your browser: PC, Steam, Android and iOS saves. Nothing is uploaded."
+    />
+    <link rel="icon" href="data:," />
+    <!-- Modern Rust emits bulk-memory/sign-extension/saturating-float
+         instructions by default; wasm-opt only accepts them with
+         --all-features when flags are passed explicitly. -->
+    
+<script type="module">
+import init, * as bindings from '/vcse-web.js';
+
+window.wasmBindings = bindings;
+
+let wasm;
+try {
+
+    wasm = await init({ module_or_path: '/vcse-web_bg.wasm' });
+} catch (error) {
+    dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
+    throw error;
+}
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+    <style>
+      html {
+        /* Remove the default margin so the canvas fills the page. */
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        background: #101010;
+      }
+      /* The eframe canvas. `tabindex=1` lets it receive keyboard events. */
+      #vcse_canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        background: #101010;
+      }
+    </style>
+  <link rel="modulepreload" href="/vcse-web.js" crossorigin="anonymous" integrity="sha384-XO9QcoIr5kdErXIwsTE7OxzMH7JCzHfDkAiLKE/u/FoZfWhu0nrW82m+GT5WvntR"><link rel="preload" href="/vcse-web_bg.wasm" crossorigin="anonymous" integrity="sha384-Cu7wSZ8q6knGE8AeggbXXVyzSDwK2gRe0jCK0Cp3NC9LO9UMAob8Lj2BTajMwJLh" as="fetch" type="application/wasm"></head>
+  <body>
+    <canvas id="vcse_canvas" tabindex="1"></canvas>
+  </body>
+</html>

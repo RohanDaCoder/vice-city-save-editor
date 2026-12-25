@@ -3426,6 +3426,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcse-web"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "js-sys",
+ "log",
+ "vcsave",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
