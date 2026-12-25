@@ -2,13 +2,18 @@
 
 [![CI](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/ci.yml)
 [![Release](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/release.yml/badge.svg)](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/release.yml)
+[![Pages](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/pages.yml/badge.svg)](https://github.com/RohanDaCoder/vice-city-save-editor/actions/workflows/pages.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A clean-room, open-source reimplementation of the classic GTA: Vice City
-save-game editor for PC, written in Rust. It reads and edits
-`GTAVCsf*.b` save files (any of the eight slots) without data loss:
+save-game editor, written in Rust. It reads and edits save files from every
+classic version of the game — PC retail and Steam (`GTAVCsf*.b`) and the
+Android/iOS 10th-anniversary ports (`GTA3sf*.b`) — without data loss:
 everything the editor does not touch is preserved byte-for-byte, and the
 file checksum is recomputed on save.
+
+There is also a browser version, built from the same core and deployed on
+every commit: **[GitHub Pages](https://rohandacoder.github.io/vice-city-save-editor/)**.
 
 This project is not affiliated with Rockstar Games or Take-Two Interactive.
 It is a fan tool for single-player saves and must not be used to cheat in
@@ -18,10 +23,10 @@ multiplayer or ranked environments.
 
 - **Lossless editing** — untouched bytes round-trip exactly; only the fields
   you change are rewritten.
+- **Four save formats** — PC retail, PC Steam, and the Android/iOS
+  10th-anniversary ports are detected automatically and laid out correctly.
 - **Checksum aware** — mismatches are reported on load and recomputed on
   save; `vcse fix` repairs corrupt saves.
-- **Retail and Steam layouts** — the Steam save layout (with its extra
-  dword) is detected automatically.
 - **Player** — health, armor, max health/armor, stamina, position, model.
 - **Money & packages** — money, displayed money, hidden packages.
 - **Weapons** — all ten slots: weapon id plus ammo.
@@ -29,6 +34,8 @@ multiplayer or ranked environments.
   money/weapons, drive-by, free bombs/resprays, taxi boost.
 - **Clock & weather** — game hour/minute, weather ids, time scale.
 - **Full statistics editor** — every stats field, editable.
+- **Mission checklist** — view and toggle every storyline mission's passed
+  flag (PC saves; the mobile ports ship a different script allocation).
 - **Update notifications** — both apps compare their version against GitHub
   releases using semantic versioning (never blocking, offline-safe).
 
@@ -53,11 +60,15 @@ license. `SHA256SUMS.txt` lists every archive digest.
 $ vcse info GTAVCsf1.b                 # summary of a save
 $ vcse info GTAVCsf1.b --json          # machine-readable output
 
+$ vcse missions GTAVCsf1.b             # the storyline mission checklist
+$ vcse missions GTAVCsf1.b --group "Ken Rosenberg"
+
 $ vcse edit GTAVCsf1.b \
     --money 1000000 \
     --displayed-money 1000000 \
     --health 200 --armor 200 \
     --weapon 3=17,500 \                 # slot 3: Colt .45 with 500 rounds
+    --mission "Riot=on" \               # mark a mission passed
     --stat peds-killed-in-game=0 \
     --fireproof \
     --output GTAVCsf1-edited.b
@@ -76,10 +87,23 @@ stats, cheat flags, clock and weather).
 ## GUI usage
 
 Run `vcse-gui`. Type or paste the path to a save file (or drag the file
-onto the window), press Enter or Open, edit the fields in the tabs, and
-press Save. The status line reports load/save results and checksum
+onto the window), press Enter or Open, edit the fields in the tabs —
+player, money, weapons, flags, clock, stats and the mission checklist —
+and press Save. The status line reports load/save results and checksum
 problems; unsaved changes are marked. The app checks for updates once at
 startup and shows a banner when a newer release exists.
+
+## Web usage
+
+Open the [GitHub Pages site](https://rohandacoder.github.io/vice-city-save-editor/),
+drop a save file onto the page, edit, and press "Download edited save".
+The browser build runs entirely locally; nothing is uploaded. It is rebuilt
+and redeployed on every commit to `main`.
+
+Android saves live under
+`Android/data/com.rockstargames.gtavc/files` on the device (named
+`GTA3sf1.b`..`GTA3sf8.b`); iOS saves are reachable through Finder/iTunes
+file sharing.
 
 ## Building from source
 
@@ -103,6 +127,7 @@ it).
 | `crates/vcse-update` | Semver update checks against GitHub Releases |
 | `crates/vcse-cli` | Command line interface (clap) |
 | `crates/vcse-gui` | Desktop GUI (egui) |
+| `crates/vcse-web` | Browser editor (WebAssembly, deployed to GitHub Pages) |
 
 Format knowledge (block layout, field offsets, checksum algorithm) is
 documented in [docs/FORMAT.md](docs/FORMAT.md). The static analysis of the

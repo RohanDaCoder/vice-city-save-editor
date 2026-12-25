@@ -86,3 +86,70 @@ the binary.
   documented GTA: Vice City save-file format plus the functional model
   above. The only reused asset is the application icon supplied alongside
   the binary (`assets/icon.ico`), used with the owner's consent.
+
+## Addendum: mobile save formats (Android / iOS)
+
+The 2011-2012 "10th anniversary" ports (`com.rockstargames.gtavc`) keep the
+PC block framing, checksum and total size (201,828 bytes) but change two
+structures. These facts were established by static analysis of real saves
+from both platforms (the GTASaveData test corpus) plus byte-diffing against
+PC saves at the same story point, and are validated by this project's
+round-trip tests:
+
+- **Simple vars (block 0)**: 0xE0 bytes. A save-version dword (value 5)
+  and a 28-unit UTF-16 name field replace the PC timestamp; there is no
+  stored timestamp at all. All shared fields from the file-size marker
+  onward sit four bytes earlier than PC retail. Mobile saves store the raw
+  GXT key (`FIN_1`) rather than the resolved mission name.
+- **Player peds (block 1)**: the `CPlayerPed` dump grows by 0x58 bytes (26
+  targetable-object slots instead of 4). Android keeps the PC field
+  offsets; iOS moves the fields from `CreatedBy` through the weapon slots
+  eight bytes earlier. The record footer gains 4 pad bytes after the
+  22-byte model name. Record sizes: PC 0x6FF, Android 0x75C, iOS 0x754
+  (visible in the block's subblock-size dword as 0x703 / 0x75E / 0x756).
+- **Script block**: identical framing, but the mobile `main.scm` has a
+  larger variable area (varSpace 36072 vs the PC retail 34336).
+- **Everything else** — blocks 2..22, garages, gangs, stats, weapon slot
+  records, checksum — matches the PC layout byte-for-byte.
+- File names are `GTA3sf1.b`..`GTA3sf8.b` on both mobile platforms.
+
+## Addendum: mission-passed global slots
+
+The mission checklist reads `main.scm` global variables from the nested
+script block. The retail slot table in `crates/vcsave/src/missions.rs` was
+derived as follows:
+
+1. The reconstructed original script sources (Sergeanur's
+   UndefinifiedMiami, the PC 1.00 `main.sc` that recompiles to the shipped
+   `main.scm` with Rockstar's own miss2 compiler) declare every global in
+   slot order; counting the declarations from `$2` yields each flag's slot.
+   `DECLARE_MISSION_FLAG` reuses an already-declared variable and allocates
+   nothing.
+2. Two anchors were verified against byte-audited real saves
+   (liddack/gtavc-save-web-editor's Cone Crazy investigation): `$351` =
+   `flag_carpark1_passed` and `$352` = `record_carpark1`. The count matched
+   both exactly, validating the whole allocation.
+3. The strand-to-mission-name mapping was confirmed from the mission
+   scripts themselves: each `*.sc` ends with `REGISTER_MISSION_PASSED
+   <GXT key>`, and the game's `american.gxt` maps the keys to the display
+   names (e.g. serg2 = TEX_2 = "Two Bit Hit", serg3 = TEX_3 =
+   "Demolition Man" — note the order differs from the mission-file names).
+4. Full-save validation: a real post-finale retail save reads 62/68
+   missions passed with every flag value 0 or 1, and a fresh save reads
+   3/68; editing one flag changes exactly that byte plus the checksum.
+
+The mobile ports' script reallocates the globals (a uniform +303 slot shift
+matches ~89% of flags but not all, and Android/iOS saves differ from each
+other beyond the ped layout), so the mission checklist is PC-only until the
+mobile `main.scm` can be mapped with the same rigor.
+
+## Addendum: player-info offsets correction
+
+Block 18's field offsets in early versions of this project were taken from
+secondary documentation and were wrong from the displayed money onward
+(real saves put it at 0x13, not 0x19; the cheat flags start at 0x1F, not
+0x25). The corrected order follows `CPlayerInfo::SavePlayerInfo` field by
+field with natural sizes, and was byte-verified against real saves
+(packages 100/100, max health/armor 200 on a 100% save). The synthetic
+test-save builder was updated to the same layout, so the two can no longer
+drift apart silently.

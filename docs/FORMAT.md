@@ -1,10 +1,10 @@
-# Save file format (GTA: Vice City, PC)
+# Save file format (GTA: Vice City)
 
 This document records the format facts implemented by the `vcsave` crate. It
 is the single source of truth for offsets and sizes; keep it in sync with the
 code.
 
-Facts were cross-verified against three independent sources:
+Facts were cross-verified against four independent sources:
 
 1. GTAMods Wiki, *Saves (GTA VC)* — community-documented block layout.
 2. The BExplorer/ViceCityToolset published structure headers
@@ -12,17 +12,32 @@ Facts were cross-verified against three independent sources:
    real save files.
 3. The reverse-engineered game source `reVC`
    (`src/save/GenericGameStorage.cpp`, `src/core/Pools.cpp`,
-   `src/core/PlayerInfo.cpp`), which contains the game's own save and load
-   routines.
+   `src/core/PlayerInfo.cpp`, `src/control/Script5.cpp`), which contains the
+game's own save and load routines.
+4. Byte-level comparison of real saves from every supported platform
+   (PC retail, PC Steam, Android, iOS), plus the GTASaveData implementation
+   for the mobile layouts.
 
-Where sources disagreed, the game's own code won.
+Where sources disagreed, the game's own code and the real saves won.
+
+## Platforms and file naming
+
+| Platform | File names | Typical location |
+| --- | --- | --- |
+| PC retail / Steam | `GTAVCsf1.b` .. `GTAVCsf8.b` | `Documents\GTA Vice City User Files` |
+| Android | `GTA3sf1.b` .. `GTA3sf8.b` | `Android/data/com.rockstargames.gtavc/files` (app-private storage) |
+| iOS | `GTA3sf1.b` .. `GTA3sf8.b` | app sandbox `Documents/` (via Finder/iTunes file sharing) |
+
+The mobile files are written by the 2011-2012 "10th anniversary" ports
+(War Drum Studios). All four platforms produce the same 201,828-byte
+structure with the same 23 blocks and checksum; they differ in block 0's
+simple vars and in the block 1 player record (see below).
 
 ## File-level layout
 
-- Files are named `GTAVCsfX.b`, X = slot 1..8, stored under
-  `GTA Vice City User Files` in the user's Documents folder.
-- Standard retail size: **0x31464** bytes (201,828). A few bytes of slack is
-  tolerated; the parser walks blocks instead of trusting a fixed size.
+- Standard retail size: **0x31464** bytes (201,828) on every platform. A few
+  bytes of slack is tolerated; the parser walks blocks instead of trusting a
+  fixed size.
 - Little endian throughout.
 - Structure:
 
@@ -75,14 +90,21 @@ Blocks after index 22 are zero padding and are preserved verbatim.
 
 ## Block 0: Simple vars (+ nested script block)
 
-The first 0xE4 bytes (non-Steam) or 0xE8 bytes (Steam version) are the
-"simple vars". A Steam save inserts one extra dword at field offset 0x54 and
-shifts every later field by 4. Detection is deterministic: the nested script
-block starts with `SCR\0` at data offset 0xE8 (non-Steam) or 0xEC (Steam),
-because the script block is `[script size: u32]["SCR\0"]...`.
+The simple vars region has three layouts:
 
-Fields (offsets from block data start, non-Steam; add 4 for Steam after
-0x50):
+| Layout | Length | Header | `SCR\0` at data offset |
+| --- | --- | --- | --- |
+| PC retail | 0xE4 | name (wchar[24]) + SYSTEMTIME | 0xE8 |
+| PC Steam | 0xE8 | same + one extra dword after the camera position | 0xEC |
+| Android / iOS | 0xE0 | save-version dword (5) + name (wchar[28]), no timestamp | 0xE4 |
+
+Detection is deterministic: the `SCR\0` magic position separates PC retail,
+Steam and mobile; the mobile pair is told apart by the block 1 player record
+size (Android 0x75C, iOS 0x754). Mobile saves store the raw GXT key
+(e.g. `FIN_1`) in the name field instead of the resolved display text.
+
+Fields (offsets from block data start for the **PC retail** layout; Steam
+adds 4 at and after 0x54, mobile subtracts 4 from 0x40 onward):
 
 | Offset | Type | Field |
 | --- | --- | --- |
@@ -121,66 +143,100 @@ Fields (offsets from block data start, non-Steam; add 4 for Steam after
 | 0x00E4 | u32 | Script block size |
 | 0x00E8 | ... | Nested script block (`SCR\0` ...) |
 
+## The nested script block and mission globals
+
+The script block nested at the end of block 0 stores the entire `main.scm`
+variable area plus script state (`CTheScripts::SaveAllScripts`):
+
+```
+simple_vars_len + 0x00  u32   script block size
+simple_vars_len + 0x04  char4 "SCR\0"
+simple_vars_len + 0x08  u32   script block size (again, header size)
+simple_vars_len + 0x0C  u32   varSpace (retail: 34336, mobile: 36072)
+simple_vars_len + 0x10  ...   ScriptSpace[0..varSpace): the global variables
+                              plus the 8-byte SCM mini-header they follow
+```
+
+Global variable `$N` (SCM notation) lives at byte offset `4 * N` within the
+variable area, so in the retail layout it sits at block-data offset
+`0xF4 + 4 * N`. Slots `$0` and `$1` overlap the SCM mini-header; the first
+script variable is `$2`.
+
+Storyline mission completion is tracked by one global per mission
+(`flag_<strand>_mission<N>_passed`, e.g. `$224` = `flag_lawyer_mission1_passed`
+= The Party). The full verified table — 68 missions with group, display
+name, flag name and slot — lives in `crates/vcsave/src/missions.rs` and was
+derived from the reconstructed original script sources, anchored on
+byte-verified saves (see `ANALYSIS.md`). The mobile ports ship a modified
+script with a different variable allocation, so the mission slots are only
+exposed for PC saves.
+
 ## Block 1: Player peds
 
 ```
-data+0x00  u32  subblock size (0x703)
+data+0x00  u32  subblock size (PC: 0x703, Android: 0x75E, iOS: 0x756)
 data+0x04  u32  player count (1)
-data+0x08  Player[count], each 0x6FF bytes:
+data+0x08  Player[count]
 ```
 
-Player structure (offsets from player start):
+The player record is `[type: u32][model: u16][handle: u32][CPlayerPed
+dump][max wanted: u32][max chaos: u32][model name: char[22]][mobile only:
+4 pad bytes]`. Its total size is 0x6FF on PC, 0x75C on Android and 0x754 on
+iOS (the dump grows by 0x58 bytes on mobile: 26 targetable objects instead
+of 4; iOS additionally moves the fields from `CreatedBy` through the weapon
+slots eight bytes earlier). Field offsets within the record:
 
-| Offset | Type | Field |
+| Field | PC / Android | iOS |
 | --- | --- | --- |
-| 0x0000 | u32 | Ped type (0 = player) |
-| 0x0004 | u16 | Ped model index |
-| 0x0006 | u32 | Ped pool index |
-| 0x000A | .. | CPlayerPed dump (0x6D8 bytes), see below |
-| 0x06E2 | u32 | Max wanted level |
-| 0x06E6 | u32 | Max chaos (criminal rating) level |
-| 0x06EA | char[21] | Current model name |
+| Ped type (u32) | 0x0000 | 0x0000 |
+| Ped model (u16) | 0x0004 | 0x0004 |
+| Position (f32 x3) | 0x003E | 0x003E |
+| Health (f32) | 0x035E | 0x0356 |
+| Armor (f32) | 0x0362 | 0x035A |
+| Weapon slot 0 (see below) | 0x0412 | 0x040A |
+| Selected weapon slot (u8) | 0x050E | 0x0506 |
+| Max stamina (f32) | 0x060E | 0x0606 |
+| Max wanted level (u32) | 0x06E2 | 0x0732 (PC) / 0x073A (Android) |
+| Max chaos level (u32) | 0x06E6 | 0x0736 (PC) / 0x073E (Android) |
+| Model name (char[22]) | 0x06EA | 0x073A (PC) / 0x0742 (Android) |
 
-CPlayerPed fields used by the editor (offsets relative to the dump start at
-player +0xA):
-
-| Offset | Type | Field |
-| --- | --- | --- |
-| 0x0034 | f32[3] | Position x, y, z |
-| 0x0354 | f32 | Health |
-| 0x0358 | f32 | Armor |
-| 0x0408 + i*0x18 | u32 | Weapon slot i type (weapon ID), i = 0..9 |
-| 0x0414 + i*0x18 | u32 | Weapon slot i ammo |
-| 0x0504 | u8 | Selected weapon slot |
-| 0x0604 | f32 | Max stamina |
-| 0x0624 | i32[4] | Auto-target object indices (-1 = none) |
-
-Weapon slot layout: `[type: u32][?: u32][clip size: u32][ammo: u32][?: u64]`
-(0x18 bytes per slot).
+The max-wanted/chaos/model-name offsets depend on the dump size, so the iOS
+column for those rows reads iOS first; PC and Android keep the classic
+positions. Weapon slot layout: `[type: u32][?: u32][clip size: u32][ammo:
+u32][?: u64]` (0x18 bytes per slot, identical on all platforms).
 
 ## Block 18: Player info
 
-```
-data+0x00  u32  subblock size (0x170)
-```
+The field order mirrors `CPlayerInfo::SavePlayerInfo` with every field at its
+natural size (no padding); offsets below are from the block data start
+(byte-verified against real saves). The size dword stores
+`sizeof(CPlayerInfo)` (0x170), which is larger than the written fields; the
+tail is preserved verbatim.
 
 | Offset | Type | Field |
 | --- | --- | --- |
+| 0x0000 | u32 | Size dword (0x170) |
 | 0x0004 | i32 | Money |
 | 0x0008 | u8 | Wasted/busted state |
-| 0x0019 | i32 | Displayed money |
-| 0x001D | i32 | Hidden packages collected |
-| 0x0021 | i32 | Hidden packages total |
-| 0x0025 | u8 | Infinite sprint |
-| 0x0026 | u8 | Fast reload |
-| 0x0027 | u8 | Fireproof |
-| 0x0028 | u8 | Max health (100..200) |
-| 0x0029 | u8 | Max armor (0..200) |
-| 0x002A | u8 | Busted free (keep money when arrested) |
-| 0x002B | u8 | Wasted free (keep weapons when wasted) |
-| 0x002C | u8 | Drive-by enabled |
+| 0x0009 | u32 | Wasted/busted timer (ms) |
+| 0x000D | i16 | Traffic multiplier |
+| 0x000F | f32 | Road density (about 1.0) |
+| 0x0013 | i32 | Displayed money |
+| 0x0017 | i32 | Hidden packages collected |
+| 0x001B | i32 | Hidden packages total |
+| 0x001F | u8 | Infinite sprint |
+| 0x0020 | u8 | Fast reload |
+| 0x0021 | u8 | Fireproof |
+| 0x0022 | u8 | Max health (100..200) |
+| 0x0023 | u8 | Max armor (0..200) |
+| 0x0024 | u8 | Busted free (keep money when arrested) |
+| 0x0025 | u8 | Wasted free (keep weapons when wasted) |
+| 0x0026 | u8 | Drive-by enabled |
+| 0x0027 | char[70] | Player name (often empty) |
+| 0x006D | u8 | Busted audio status |
+| 0x006E | i16 | Current busted audio |
 
-Block data length 0x174 (4 + 0x170, padded).
+Block data length 0x174.
 
 ## Block 19: Stats
 

@@ -7,13 +7,15 @@ and `CONTRIBUTING.md` before making any change.
 
 `vice-city-save-editor` is a clean-room, open-source reimplementation of a
 classic GTA: Vice City save-game editor, written in Rust. It reads and edits
-PC `.b` save files (`GTAVCsf*.b`) without data loss: untouched regions of a
-save are preserved byte-for-byte.
+save files from every classic version — PC retail and Steam (`GTAVCsf*.b`)
+and the Android/iOS 10th-anniversary ports (`GTA3sf*.b`) — without data
+loss: untouched regions of a save are preserved byte-for-byte.
 
 - Core library: `crates/vcsave`
 - Update checker: `crates/vcse-update`
 - Command line interface: `crates/vcse-cli`
 - Graphical interface: `crates/vcse-gui` (egui)
+- Browser editor: `crates/vcse-web` (WebAssembly, GitHub Pages)
 
 ## Hard rules
 

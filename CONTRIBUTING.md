@@ -12,7 +12,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The workspace contains four crates:
+The workspace contains five crates:
 
 | Crate | Purpose |
 | --- | --- |
@@ -20,6 +20,7 @@ The workspace contains four crates:
 | `crates/vcse-update` | Semantic-version update checks against GitHub Releases |
 | `crates/vcse-cli` | Command line interface (clap) |
 | `crates/vcse-gui` | Desktop GUI (egui) |
+| `crates/vcse-web` | Browser editor (WebAssembly via trunk, deployed to Pages) |
 
 ## Ground rules
 
